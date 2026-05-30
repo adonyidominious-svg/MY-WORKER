@@ -1,24 +1,27 @@
 ﻿{
   "worker_id": "WORKER_001",
   "name": "MY-WORKER",
-  "section": "9I Repository Population",
-  "classification": "UNDETERMINED",
+  "section": "9Z-A Worker Function Expansion",
+  "classification": "CloudflareWorker",
+  "role": "FederationRelayGateway",
   "governance": "ADVISORY_ONLY",
-  "execution_state": "DISABLED",
+  "execution_state": "EDGE_WORKER_STAGING",
   "runtime_attachment": "DISABLED",
-  "federation_attachment": "DISABLED",
+  "federation_attachment": "STAGING_ONLY",
   "repository": "https://github.com/adonyidominious-svg/MY-WORKER",
-  "source": "ELARA Section 9 External Worker Federation",
   "required_endpoints": [
     "/",
     "/health",
-    "/status"
+    "/status",
+    "/federation/routes",
+    "/federation/relay"
   ],
+  "relay_enabled": false,
   "promotion_required": [
-    "real repository audit",
-    "classification",
-    "governance review",
-    "federation registration",
-    "runtime approval"
+    "endpoint validation",
+    "remote deployment review",
+    "governance approval",
+    "live forwarding approval",
+    "federation admission"
   ]
 }

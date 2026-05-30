@@ -2,29 +2,25 @@
 
 ELARA governed external worker candidate.
 
-## Status
+## Classification
 
-- Worker ID: `WORKER_001`
+- Type: `CloudflareWorker`
+- Role: `FederationRelayGateway`
 - Governance: `ADVISORY_ONLY`
-- Execution: `DISABLED`
+- Execution: `EDGE_WORKER`
 - Runtime attachment: `DISABLED`
-- Federation attachment: `DISABLED`
-- Classification: `UNDETERMINED`
+- Federation attachment: `STAGING_ONLY`
 
 ## Endpoints
 
 - `/`
 - `/health`
 - `/status`
+- `/federation/routes`
+- `/federation/relay`
 
-## Promotion Rules
+## Safety
 
-This worker must pass:
+Live forwarding is disabled until governance approval.
 
-1. Real repository audit
-2. Runtime classification
-3. Governance review
-4. Federation registration
-5. Runtime approval
-
-No secrets are included. No automatic deploy is enabled.
+No secrets are included. No production deployment is required.
