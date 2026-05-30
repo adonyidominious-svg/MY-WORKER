@@ -1,0 +1,7 @@
+﻿name = "my-worker"
+main = "worker.js"
+compatibility_date = "2026-05-30"
+
+[vars]
+ELARA_ROLE = "external_worker_candidate"
+ELARA_GOVERNANCE = "advisory_only"

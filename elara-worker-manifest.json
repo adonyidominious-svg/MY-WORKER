@@ -1,0 +1,24 @@
+﻿{
+  "worker_id": "WORKER_001",
+  "name": "MY-WORKER",
+  "section": "9I Repository Population",
+  "classification": "UNDETERMINED",
+  "governance": "ADVISORY_ONLY",
+  "execution_state": "DISABLED",
+  "runtime_attachment": "DISABLED",
+  "federation_attachment": "DISABLED",
+  "repository": "https://github.com/adonyidominious-svg/MY-WORKER",
+  "source": "ELARA Section 9 External Worker Federation",
+  "required_endpoints": [
+    "/",
+    "/health",
+    "/status"
+  ],
+  "promotion_required": [
+    "real repository audit",
+    "classification",
+    "governance review",
+    "federation registration",
+    "runtime approval"
+  ]
+}

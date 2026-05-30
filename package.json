@@ -1,0 +1,13 @@
+﻿{
+  "name": "my-worker",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "ELARA governed external worker candidate",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "latest"
+  }
+}
