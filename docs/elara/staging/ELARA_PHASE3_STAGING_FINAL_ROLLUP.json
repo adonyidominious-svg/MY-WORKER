@@ -1,0 +1,77 @@
+﻿{
+    "system":  "ELARA",
+    "milestone":  "PHASE3_STAGING_FINAL_ROLLUP",
+    "generated":  "2026-06-05T22:09:45.4867430-04:00",
+    "status":  "GREEN",
+    "mode":  "staging_final_rollup_no_live_promotion",
+    "stage_root":  "C:\\ELARA\\staging\\phase3_promotion",
+    "locks":  {
+                  "master_v4":  true,
+                  "promotion_planning_gate":  true,
+                  "staging_manifest":  true,
+                  "staging_copy":  true,
+                  "staging_verification":  true,
+                  "stable_checker_v2":  true
+              },
+    "missing_locks":  [
+
+                      ],
+    "total_files":  28,
+    "total_bytes":  30941,
+    "groups":  [
+                   {
+                       "group":  "simulation_specs",
+                       "path":  "C:\\ELARA\\staging\\phase3_promotion\\simulation_specs",
+                       "exists":  true,
+                       "file_count":  7,
+                       "total_bytes":  4974
+                   },
+                   {
+                       "group":  "quarantine_stubs",
+                       "path":  "C:\\ELARA\\staging\\phase3_promotion\\quarantine_stubs",
+                       "exists":  true,
+                       "file_count":  7,
+                       "total_bytes":  10241
+                   },
+                   {
+                       "group":  "memory_review_cards",
+                       "path":  "C:\\ELARA\\staging\\phase3_promotion\\memory_review_cards",
+                       "exists":  true,
+                       "file_count":  6,
+                       "total_bytes":  6415
+                   },
+                   {
+                       "group":  "technical_review_cards",
+                       "path":  "C:\\ELARA\\staging\\phase3_promotion\\technical_review_cards",
+                       "exists":  true,
+                       "file_count":  8,
+                       "total_bytes":  9311
+                   }
+               ],
+    "final_state":  [
+                        "Promotion planning gate is closed.",
+                        "Staging manifest is closed.",
+                        "Staging copy/repair lane is closed.",
+                        "Staging verification is closed.",
+                        "Artifacts exist only under staging.",
+                        "Live promotion remains blocked."
+                    ],
+    "blocked_actions":  [
+                            "no copy into C:\\ELARA\\memory",
+                            "no copy into C:\\ELARA\\roserie",
+                            "no copy into C:\\ELARA\\workspace",
+                            "no copy into C:\\ELARA\\runtime",
+                            "no execution",
+                            "no runtime import",
+                            "no executable .py promotion",
+                            "no GitHub writes",
+                            "no Drive writes",
+                            "no automatic sync",
+                            "no hardware claims",
+                            "no secrets in reports"
+                        ],
+    "next_gate":  [
+                      "Create final Phase 3 closure index.",
+                      "Do not live-promote without explicit approval."
+                  ]
+}

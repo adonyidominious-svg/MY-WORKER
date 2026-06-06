@@ -1,0 +1,69 @@
+﻿{
+    "system":  "ELARA",
+    "milestone":  "PHASE4_PROMOTION_READINESS_INDEX",
+    "generated":  "2026-06-06T13:41:20.5068932-04:00",
+    "status":  "GREEN",
+    "mode":  "readiness_index_no_live_promotion",
+    "batch_path":  "C:\\ELARA\\staging\\phase4_promotion_batches\\PHASE4_BATCH_001_ROLLBACK_FIRST.json",
+    "batch_exists":  true,
+    "candidate_count":  28,
+    "candidate_groups":  [
+                             {
+                                 "group":  "simulation_specs",
+                                 "count":  7
+                             },
+                             {
+                                 "group":  "quarantine_stubs",
+                                 "count":  7
+                             },
+                             {
+                                 "group":  "memory_review_cards",
+                                 "count":  6
+                             },
+                             {
+                                 "group":  "technical_review_cards",
+                                 "count":  8
+                             }
+                         ],
+    "locks":  {
+                  "phase3_final_closure":  true,
+                  "rollback_first_manifest":  true,
+                  "rollback_dry_run_validator":  true,
+                  "rollback_dry_run_rollup":  true,
+                  "stable_checker_v2":  true
+              },
+    "missing_locks":  [
+
+                      ],
+    "readiness_position":  [
+                               "Phase 4 rollback-first batch exists.",
+                               "Rollback dry-run validation is closed.",
+                               "Rollback dry-run rollup is closed.",
+                               "No candidate has a live target.",
+                               "No candidate is eligible for live promotion yet.",
+                               "The system is ready for human review of promotion options, not live promotion."
+                           ],
+    "required_before_live_promotion":  [
+                                           "Run stable endpoint checker V2 immediately before any promotion batch.",
+                                           "Select exact candidates and exact live targets.",
+                                           "Create rollback snapshot plan for each target.",
+                                           "Create batch-specific approval lock.",
+                                           "Perform syntax/lint checks for executable candidates.",
+                                           "Create post-promotion verification and rollback test plan.",
+                                           "Get explicit user approval for the specific batch."
+                                       ],
+    "blocked_actions":  [
+                            "no live copy",
+                            "no execution",
+                            "no runtime import",
+                            "no workspace/runtime edits",
+                            "no memory/roserie edits",
+                            "no GitHub writes",
+                            "no Drive writes",
+                            "no automatic sync"
+                        ],
+    "next_gate":  [
+                      "Choose: continue planning, create GitHub packaging plan, or select a tiny first promotion candidate.",
+                      "Do not live-promote without explicit approval."
+                  ]
+}
