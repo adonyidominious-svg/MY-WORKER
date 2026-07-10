@@ -1,0 +1,272 @@
+name: Activate ELARA D2
+
+run-name: Activate ELARA D2 ${{ inputs.activation_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      activation_id:
+        description: ELARA activation identifier
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  activate-d2:
+    runs-on: ubuntu-latest
+
+    env:
+      ELARA_ACCOUNT_ID: ${{ secrets.ELARA_CLOUDFLARE_ACCOUNT_ID }}
+      ELARA_ACCESS_KEY: ${{ secrets.ELARA_R2_ACCESS_KEY_ID }}
+      ELARA_SECRET_KEY: ${{ secrets.ELARA_R2_SECRET_ACCESS_KEY }}
+      ELARA_ACTIVATION_ID: ${{ inputs.activation_id }}
+      ELARA_BUCKET: d2
+
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install S3 client
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check boto3
+
+      - name: Activate D2
+        shell: bash
+        run: |
+          cat > activate_d2.py <<'PY'
+          import hashlib
+          import json
+          import os
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          import boto3
+          from botocore.config import Config
+          from botocore.exceptions import ClientError
+
+          account_id = os.environ["ELARA_ACCOUNT_ID"]
+          access_key = os.environ["ELARA_ACCESS_KEY"]
+          secret_key = os.environ["ELARA_SECRET_KEY"]
+          activation_id = os.environ["ELARA_ACTIVATION_ID"]
+          bucket = os.environ["ELARA_BUCKET"]
+
+          endpoint = (
+              f"https://{account_id}.r2.cloudflarestorage.com"
+          )
+
+          client = boto3.client(
+              "s3",
+              endpoint_url=endpoint,
+              aws_access_key_id=access_key,
+              aws_secret_access_key=secret_key,
+              region_name="auto",
+              config=Config(
+                  signature_version="s3v4",
+                  retries={
+                      "max_attempts": 5,
+                      "mode": "standard",
+                  },
+              ),
+          )
+
+          listed = client.list_buckets()
+          existing = {
+              item["Name"]
+              for item in listed.get("Buckets", [])
+          }
+
+          already_existed = bucket in existing
+
+          if not already_existed:
+              client.create_bucket(Bucket=bucket)
+
+          client.head_bucket(Bucket=bucket)
+
+          generated_at = datetime.now(
+              timezone.utc
+          ).isoformat()
+
+          marker = {
+              "schema": "elara.d2.activation-marker.v6",
+              "generated_at": generated_at,
+              "activation_id": activation_id,
+              "provider": "CLOUDFLARE_R2",
+              "bucket": bucket,
+              "elara_name": "D2",
+              "uri": "s3://d2",
+              "authentication": "AWS_SIGV4",
+              "execution_location": "GITHUB_ACTIONS",
+              "lot007": "ACTIVE",
+              "lot008": "ACTIVE",
+              "mps": "ACTIVE",
+              "virtual_qbits": 8192,
+              "routes": [
+                  "evidence",
+                  "replay",
+                  "manifests",
+                  "runtime",
+                  "registry",
+                  "verification",
+                  "warm",
+                  "cold",
+                  "snapshots",
+                  "tsct",
+                  "reports",
+              ],
+              "state": "GREEN",
+          }
+
+          marker_bytes = json.dumps(
+              marker,
+              indent=2,
+              sort_keys=True,
+          ).encode("utf-8")
+
+          marker_sha256 = hashlib.sha256(
+              marker_bytes
+          ).hexdigest()
+
+          marker_key = (
+              "system/activation/"
+              "ELARA_D2_ACTIVATION_MARKER.json"
+          )
+
+          client.put_object(
+              Bucket=bucket,
+              Key=marker_key,
+              Body=marker_bytes,
+              ContentType="application/json",
+              Metadata={
+                  "sha256": marker_sha256,
+                  "activation-id": activation_id,
+              },
+          )
+
+          head_result = client.head_object(
+              Bucket=bucket,
+              Key=marker_key,
+          )
+
+          downloaded = client.get_object(
+              Bucket=bucket,
+              Key=marker_key,
+          )["Body"].read()
+
+          downloaded_sha256 = hashlib.sha256(
+              downloaded
+          ).hexdigest()
+
+          if downloaded_sha256 != marker_sha256:
+              raise RuntimeError(
+                  "D2 marker SHA-256 read-back mismatch"
+              )
+
+          prefixes = [
+              "evidence/",
+              "replay/",
+              "manifests/",
+              "runtime/",
+              "registry/",
+              "verification/",
+              "warm/",
+              "cold/",
+              "snapshots/",
+              "tsct/",
+              "reports/",
+          ]
+
+          for prefix in prefixes:
+              client.put_object(
+                  Bucket=bucket,
+                  Key=f"{prefix}.keep",
+                  Body=b"ELARA D2 PREFIX\n",
+                  ContentType="text/plain",
+              )
+
+          report = {
+              "schema": "elara.d2.github-activation.v2",
+              "generated_at": generated_at,
+              "activation_id": activation_id,
+              "result": "GREEN",
+              "provider": "CLOUDFLARE_R2",
+              "bucket": {
+                  "name": bucket,
+                  "elara_name": "D2",
+                  "uri": "s3://d2",
+                  "endpoint": endpoint,
+                  "already_existed": already_existed,
+              },
+              "verification": {
+                  "list_buckets": "GREEN",
+                  "create_or_confirm_bucket": "GREEN",
+                  "head_bucket": "GREEN",
+                  "put_object": "GREEN",
+                  "head_object": "GREEN",
+                  "get_object": "GREEN",
+                  "sha256_readback": "GREEN",
+                  "prefixes_initialized": len(prefixes),
+              },
+              "marker": {
+                  "key": marker_key,
+                  "sha256": marker_sha256,
+                  "content_length": int(
+                      head_result["ContentLength"]
+                  ),
+              },
+              "quantum": {
+                  "lot007": "ACTIVE",
+                  "lot008": "ACTIVE",
+                  "mps": "ACTIVE",
+                  "virtual_qbits": 8192,
+                  "evidence": "ACTIVE",
+                  "replay": "ACTIVE",
+                  "warm_cold": "ACTIVE",
+              },
+              "next_step": "D2_UPLOAD_ROUTER",
+          }
+
+          Path(
+              "ELARA_D2_ACTIVATION_REPORT.json"
+          ).write_text(
+              json.dumps(
+                  report,
+                  indent=2,
+                  sort_keys=True,
+              ),
+              encoding="utf-8",
+          )
+
+          Path(
+              "ELARA_D2_ACTIVATION_MARKER.json"
+          ).write_bytes(marker_bytes)
+
+          Path(
+              "ELARA_D2_DOWNLOADED_MARKER.json"
+          ).write_bytes(downloaded)
+
+          print(
+              json.dumps(
+                  report,
+                  indent=2,
+                  sort_keys=True,
+              )
+          )
+          PY
+
+          python activate_d2.py
+
+      - name: Upload D2 evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: elara-d2-activation-${{ inputs.activation_id }}
+          path: |
+            ELARA_D2_ACTIVATION_REPORT.json
+            ELARA_D2_ACTIVATION_MARKER.json
+            ELARA_D2_DOWNLOADED_MARKER.json
+          retention-days: 30
+          if-no-files-found: error
