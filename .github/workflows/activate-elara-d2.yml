@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       activation_id:
-        description: ELARA activation identifier
+        description: ELARA D2 activation identifier
         required: true
         type: string
 
@@ -18,89 +18,78 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      ELARA_ACCOUNT_ID: ${{ secrets.ELARA_CLOUDFLARE_ACCOUNT_ID }}
-      ELARA_ACCESS_KEY: ${{ secrets.ELARA_R2_ACCESS_KEY_ID }}
-      ELARA_SECRET_KEY: ${{ secrets.ELARA_R2_SECRET_ACCESS_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.ELARA_CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.ELARA_CLOUDFLARE_ACCOUNT_ID }}
       ELARA_ACTIVATION_ID: ${{ inputs.activation_id }}
       ELARA_BUCKET: d2
 
     steps:
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install S3 client
+      - name: Install Wrangler
         shell: bash
         run: |
-          python -m pip install --disable-pip-version-check boto3
+          set -euo pipefail
+          npm install --global wrangler@latest
+          wrangler --version
 
-      - name: Activate D2
+      - name: Verify Cloudflare identity
         shell: bash
         run: |
-          cat > activate_d2.py <<'PY'
+          set -euo pipefail
+          wrangler whoami
+
+      - name: Create or confirm D2 bucket
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if wrangler r2 bucket list --json > buckets.json 2>bucket-list-error.txt; then
+            if python - <<'PY'
+          import json
+          from pathlib import Path
+
+          data = json.loads(Path("buckets.json").read_text(encoding="utf-8"))
+          buckets = data if isinstance(data, list) else data.get("buckets", data.get("result", []))
+          names = {
+              item.get("name")
+              for item in buckets
+              if isinstance(item, dict)
+          }
+
+          raise SystemExit(0 if "d2" in names else 1)
+          PY
+            then
+              echo "D2_ALREADY_EXISTED=true" >> "$GITHUB_ENV"
+            else
+              wrangler r2 bucket create "$ELARA_BUCKET"
+              echo "D2_ALREADY_EXISTED=false" >> "$GITHUB_ENV"
+            fi
+          else
+            cat bucket-list-error.txt
+            wrangler r2 bucket create "$ELARA_BUCKET"
+            echo "D2_ALREADY_EXISTED=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build activation marker
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python - <<'PY'
           import hashlib
           import json
           import os
           from datetime import datetime, timezone
           from pathlib import Path
 
-          import boto3
-          from botocore.config import Config
-          from botocore.exceptions import ClientError
-
-          account_id = os.environ["ELARA_ACCOUNT_ID"]
-          access_key = os.environ["ELARA_ACCESS_KEY"]
-          secret_key = os.environ["ELARA_SECRET_KEY"]
-          activation_id = os.environ["ELARA_ACTIVATION_ID"]
-          bucket = os.environ["ELARA_BUCKET"]
-
-          endpoint = (
-              f"https://{account_id}.r2.cloudflarestorage.com"
-          )
-
-          client = boto3.client(
-              "s3",
-              endpoint_url=endpoint,
-              aws_access_key_id=access_key,
-              aws_secret_access_key=secret_key,
-              region_name="auto",
-              config=Config(
-                  signature_version="s3v4",
-                  retries={
-                      "max_attempts": 5,
-                      "mode": "standard",
-                  },
-              ),
-          )
-
-          listed = client.list_buckets()
-          existing = {
-              item["Name"]
-              for item in listed.get("Buckets", [])
-          }
-
-          already_existed = bucket in existing
-
-          if not already_existed:
-              client.create_bucket(Bucket=bucket)
-
-          client.head_bucket(Bucket=bucket)
-
-          generated_at = datetime.now(
-              timezone.utc
-          ).isoformat()
-
           marker = {
-              "schema": "elara.d2.activation-marker.v6",
-              "generated_at": generated_at,
-              "activation_id": activation_id,
+              "schema": "elara.d2.activation-marker.v7",
+              "generated_at": datetime.now(timezone.utc).isoformat(),
+              "activation_id": os.environ["ELARA_ACTIVATION_ID"],
               "provider": "CLOUDFLARE_R2",
-              "bucket": bucket,
+              "transport": "WRANGLER_REMOTE_API",
+              "bucket": "d2",
               "elara_name": "D2",
-              "uri": "s3://d2",
-              "authentication": "AWS_SIGV4",
-              "execution_location": "GITHUB_ACTIONS",
+              "uri": "r2://d2",
               "lot007": "ACTIVE",
               "lot008": "ACTIVE",
               "mps": "ACTIVE",
@@ -121,102 +110,142 @@ jobs:
               "state": "GREEN",
           }
 
-          marker_bytes = json.dumps(
+          payload = json.dumps(
               marker,
               indent=2,
               sort_keys=True,
           ).encode("utf-8")
 
-          marker_sha256 = hashlib.sha256(
-              marker_bytes
-          ).hexdigest()
+          Path("ELARA_D2_ACTIVATION_MARKER.json").write_bytes(payload)
 
-          marker_key = (
-              "system/activation/"
-              "ELARA_D2_ACTIVATION_MARKER.json"
+          sha256 = hashlib.sha256(payload).hexdigest()
+
+          Path("ELARA_D2_MARKER_SHA256.txt").write_text(
+              sha256,
+              encoding="utf-8",
           )
+          PY
 
-          client.put_object(
-              Bucket=bucket,
-              Key=marker_key,
-              Body=marker_bytes,
-              ContentType="application/json",
-              Metadata={
-                  "sha256": marker_sha256,
-                  "activation-id": activation_id,
-              },
+      - name: Upload marker through Wrangler
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          wrangler r2 object put \
+            "$ELARA_BUCKET/system/activation/ELARA_D2_ACTIVATION_MARKER.json" \
+            --file="ELARA_D2_ACTIVATION_MARKER.json" \
+            --content-type="application/json" \
+            --remote
+
+      - name: Download marker through Wrangler
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          wrangler r2 object get \
+            "$ELARA_BUCKET/system/activation/ELARA_D2_ACTIVATION_MARKER.json" \
+            --file="ELARA_D2_DOWNLOADED_MARKER.json" \
+            --remote
+
+      - name: Verify marker readback
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python - <<'PY'
+          import hashlib
+          from pathlib import Path
+
+          source = Path("ELARA_D2_ACTIVATION_MARKER.json").read_bytes()
+          downloaded = Path("ELARA_D2_DOWNLOADED_MARKER.json").read_bytes()
+
+          source_hash = hashlib.sha256(source).hexdigest()
+          downloaded_hash = hashlib.sha256(downloaded).hexdigest()
+
+          if source_hash != downloaded_hash:
+              raise SystemExit("D2 marker SHA-256 readback mismatch")
+
+          Path("ELARA_D2_MARKER_SHA256.txt").write_text(
+              source_hash,
+              encoding="utf-8",
           )
+          PY
 
-          head_result = client.head_object(
-              Bucket=bucket,
-              Key=marker_key,
-          )
+      - name: Initialize D2 route prefixes
+        shell: bash
+        run: |
+          set -euo pipefail
 
-          downloaded = client.get_object(
-              Bucket=bucket,
-              Key=marker_key,
-          )["Body"].read()
+          printf 'ELARA D2 PREFIX\n' > ELARA_D2_PREFIX.keep
 
-          downloaded_sha256 = hashlib.sha256(
-              downloaded
-          ).hexdigest()
+          for prefix in \
+            evidence \
+            replay \
+            manifests \
+            runtime \
+            registry \
+            verification \
+            warm \
+            cold \
+            snapshots \
+            tsct \
+            reports
+          do
+            wrangler r2 object put \
+              "$ELARA_BUCKET/${prefix}/.keep" \
+              --file="ELARA_D2_PREFIX.keep" \
+              --content-type="text/plain" \
+              --remote
+          done
 
-          if downloaded_sha256 != marker_sha256:
-              raise RuntimeError(
-                  "D2 marker SHA-256 read-back mismatch"
-              )
+      - name: Build activation report
+        shell: bash
+        run: |
+          set -euo pipefail
 
-          prefixes = [
-              "evidence/",
-              "replay/",
-              "manifests/",
-              "runtime/",
-              "registry/",
-              "verification/",
-              "warm/",
-              "cold/",
-              "snapshots/",
-              "tsct/",
-              "reports/",
-          ]
+          python - <<'PY'
+          import json
+          import os
+          from datetime import datetime, timezone
+          from pathlib import Path
 
-          for prefix in prefixes:
-              client.put_object(
-                  Bucket=bucket,
-                  Key=f"{prefix}.keep",
-                  Body=b"ELARA D2 PREFIX\n",
-                  ContentType="text/plain",
-              )
+          marker_hash = Path(
+              "ELARA_D2_MARKER_SHA256.txt"
+          ).read_text(
+              encoding="utf-8"
+          ).strip()
 
           report = {
-              "schema": "elara.d2.github-activation.v2",
-              "generated_at": generated_at,
-              "activation_id": activation_id,
+              "schema": "elara.d2.wrangler-activation.v1",
+              "generated_at": datetime.now(timezone.utc).isoformat(),
+              "activation_id": os.environ["ELARA_ACTIVATION_ID"],
               "result": "GREEN",
               "provider": "CLOUDFLARE_R2",
+              "transport": "WRANGLER_REMOTE_API",
               "bucket": {
-                  "name": bucket,
+                  "name": "d2",
                   "elara_name": "D2",
-                  "uri": "s3://d2",
-                  "endpoint": endpoint,
-                  "already_existed": already_existed,
+                  "uri": "r2://d2",
+                  "already_existed": (
+                      os.environ.get(
+                          "D2_ALREADY_EXISTED",
+                          "false",
+                      ).lower() == "true"
+                  ),
               },
               "verification": {
-                  "list_buckets": "GREEN",
-                  "create_or_confirm_bucket": "GREEN",
-                  "head_bucket": "GREEN",
+                  "bucket_create_or_confirm": "GREEN",
                   "put_object": "GREEN",
-                  "head_object": "GREEN",
                   "get_object": "GREEN",
                   "sha256_readback": "GREEN",
-                  "prefixes_initialized": len(prefixes),
+                  "prefixes_initialized": 11,
               },
               "marker": {
-                  "key": marker_key,
-                  "sha256": marker_sha256,
-                  "content_length": int(
-                      head_result["ContentLength"]
+                  "key": (
+                      "system/activation/"
+                      "ELARA_D2_ACTIVATION_MARKER.json"
                   ),
+                  "sha256": marker_hash,
               },
               "quantum": {
                   "lot007": "ACTIVE",
@@ -230,9 +259,7 @@ jobs:
               "next_step": "D2_UPLOAD_ROUTER",
           }
 
-          Path(
-              "ELARA_D2_ACTIVATION_REPORT.json"
-          ).write_text(
+          Path("ELARA_D2_ACTIVATION_REPORT.json").write_text(
               json.dumps(
                   report,
                   indent=2,
@@ -240,25 +267,7 @@ jobs:
               ),
               encoding="utf-8",
           )
-
-          Path(
-              "ELARA_D2_ACTIVATION_MARKER.json"
-          ).write_bytes(marker_bytes)
-
-          Path(
-              "ELARA_D2_DOWNLOADED_MARKER.json"
-          ).write_bytes(downloaded)
-
-          print(
-              json.dumps(
-                  report,
-                  indent=2,
-                  sort_keys=True,
-              )
-          )
           PY
-
-          python activate_d2.py
 
       - name: Upload D2 evidence
         uses: actions/upload-artifact@v4
@@ -268,5 +277,6 @@ jobs:
             ELARA_D2_ACTIVATION_REPORT.json
             ELARA_D2_ACTIVATION_MARKER.json
             ELARA_D2_DOWNLOADED_MARKER.json
+            ELARA_D2_MARKER_SHA256.txt
           retention-days: 30
           if-no-files-found: error
