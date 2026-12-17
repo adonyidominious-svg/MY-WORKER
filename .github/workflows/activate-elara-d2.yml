@@ -10,6 +10,8 @@ on:
         required: true
         type: string
 
+concurrency: elara-d2-activation
+
 permissions:
   contents: read
 
@@ -21,7 +23,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.ELARA_CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.ELARA_CLOUDFLARE_ACCOUNT_ID }}
       ELARA_ACTIVATION_ID: ${{ inputs.activation_id }}
-      ELARA_BUCKET: d2
+      ELARA_BUCKET: ${{ vars.ELARA_D2_BUCKET }}
 
     steps:
       - name: Install Wrangler
@@ -42,32 +44,55 @@ jobs:
         run: |
           set -euo pipefail
 
-          if wrangler r2 bucket list --json > buckets.json 2>bucket-list-error.txt; then
-            if python - <<'PY'
-          import json
-          from pathlib import Path
+          if [[ ! "$ELARA_BUCKET" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]]; then
+            echo "Set ELARA_D2_BUCKET to a valid R2 bucket name."
+            exit 1
+          fi
 
-          data = json.loads(Path("buckets.json").read_text(encoding="utf-8"))
-          buckets = data if isinstance(data, list) else data.get("buckets", data.get("result", []))
-          names = {
-              item.get("name")
-              for item in buckets
-              if isinstance(item, dict)
-          }
-
-          raise SystemExit(0 if "d2" in names else 1)
-          PY
-            then
+          url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/$ELARA_BUCKET"
+          status=$(curl -sS -o bucket.json -w '%{http_code}' \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$url")
+          case "$status" in
+            200)
+              jq -e --arg name "$ELARA_BUCKET" '.success == true and .result.name == $name' bucket.json >/dev/null
               echo "D2_ALREADY_EXISTED=true" >> "$GITHUB_ENV"
-            else
+              ;;
+            404)
               wrangler r2 bucket create "$ELARA_BUCKET"
               echo "D2_ALREADY_EXISTED=false" >> "$GITHUB_ENV"
-            fi
-          else
-            cat bucket-list-error.txt
-            wrangler r2 bucket create "$ELARA_BUCKET"
-            echo "D2_ALREADY_EXISTED=false" >> "$GITHUB_ENV"
-          fi
+              ;;
+            *)
+              echo "Bucket lookup failed (HTTP $status)"
+              exit 1
+              ;;
+          esac
+
+      - name: Initialize D2 route prefixes
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          printf 'ELARA D2 PREFIX\n' > ELARA_D2_PREFIX.keep
+
+          for prefix in \
+            evidence \
+            replay \
+            manifests \
+            runtime \
+            registry \
+            verification \
+            warm \
+            cold \
+            snapshots \
+            tsct \
+            reports
+          do
+            wrangler r2 object put \
+              "$ELARA_BUCKET/${prefix}/.keep" \
+              --file="ELARA_D2_PREFIX.keep" \
+              --content-type="text/plain" \
+              --remote
+          done
 
       - name: Build activation marker
         shell: bash
@@ -87,9 +112,9 @@ jobs:
               "activation_id": os.environ["ELARA_ACTIVATION_ID"],
               "provider": "CLOUDFLARE_R2",
               "transport": "WRANGLER_REMOTE_API",
-              "bucket": "d2",
+              "bucket": os.environ["ELARA_BUCKET"],
               "elara_name": "D2",
-              "uri": "r2://d2",
+              "uri": "r2://" + os.environ["ELARA_BUCKET"],
               "lot007": "ACTIVE",
               "lot008": "ACTIVE",
               "mps": "ACTIVE",
@@ -171,33 +196,6 @@ jobs:
           )
           PY
 
-      - name: Initialize D2 route prefixes
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          printf 'ELARA D2 PREFIX\n' > ELARA_D2_PREFIX.keep
-
-          for prefix in \
-            evidence \
-            replay \
-            manifests \
-            runtime \
-            registry \
-            verification \
-            warm \
-            cold \
-            snapshots \
-            tsct \
-            reports
-          do
-            wrangler r2 object put \
-              "$ELARA_BUCKET/${prefix}/.keep" \
-              --file="ELARA_D2_PREFIX.keep" \
-              --content-type="text/plain" \
-              --remote
-          done
-
       - name: Build activation report
         shell: bash
         run: |
@@ -223,9 +221,9 @@ jobs:
               "provider": "CLOUDFLARE_R2",
               "transport": "WRANGLER_REMOTE_API",
               "bucket": {
-                  "name": "d2",
+                  "name": os.environ["ELARA_BUCKET"],
                   "elara_name": "D2",
-                  "uri": "r2://d2",
+                  "uri": "r2://" + os.environ["ELARA_BUCKET"],
                   "already_existed": (
                       os.environ.get(
                           "D2_ALREADY_EXISTED",
