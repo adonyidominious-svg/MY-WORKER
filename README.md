@@ -31,7 +31,7 @@ Unknown paths return 404. The disabled relay returns 403 with
 ## Manual D2 activation
 
 Set the GitHub Actions variable `ELARA_D2_BUCKET` to the intended physical
-R2 bucket name (3–63 characters). D2 remains the logical label. The workflow
+R2 bucket name (3-63 characters). D2 remains the logical label. The workflow
 uses secrets `ELARA_CLOUDFLARE_ACCOUNT_ID` and `ELARA_CLOUDFLARE_API_TOKEN`.
 It looks up the bucket, creates it on HTTP 404, writes prefix objects and
 then publishes and verifies the activation marker. This modifies remote storage.
