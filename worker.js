@@ -1,4 +1,4 @@
-﻿export default {
+export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
@@ -55,10 +55,15 @@
     if (url.pathname === "/federation/relay") {
       return Response.json({
         ...base,
+        ok: false,
         accepted: false,
         relay_state: "DISABLED",
         message: "Relay shell is present, but live forwarding is disabled pending ELARA governance approval."
-      }, { status: 202 });
+      }, { status: 403 });
+    }
+
+    if (url.pathname !== "/") {
+      return Response.json({ ...base, ok: false, error: "Route not found" }, { status: 404 });
     }
 
     return Response.json({
